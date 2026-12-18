@@ -1,0 +1,248 @@
+<?php
+declare(strict_types=1);
+
+namespace Arris\Toolkit;
+
+use Arris\Toolkit\Exceptions\CallbackException;
+use Arris\Toolkit\Exceptions\CallbackInvalidException;
+use Arris\Toolkit\Exceptions\CallbackNotFoundException;
+use Closure;
+use ReflectionMethod;
+use Throwable;
+
+/**
+ * Разбор описания хендлера в PHP-callable.
+ *
+ * Поддерживаемые формы: Closure, имя функции, 'Class@method', 'Class@',
+ * 'Class::method', [Class::class, 'method'], [Class::class].
+ * Инстанциирование нестатических методов выполняет резолвер; реестр инстансов
+ * и фабрика передаются в конструктор. Параметры вызова и исполнение — забота потребителя.
+ */
+final class CallbackResolver
+{
+    private ?InstanceRegistry $instances;
+
+    /** @var Closure(string): object|null */
+    private ?Closure $factory;
+
+    private bool $remember;
+
+    /**
+     * @param InstanceRegistry|null $instances реестр предрегистрации и (при $remember) memoize
+     * @param callable(string): object|null $factory фабрика инстансов; по умолчанию new $class()
+     * @param bool $remember запоминать ли созданные резолвером инстансы в реестре
+     */
+    public function __construct(
+        ?InstanceRegistry $instances = null,
+        ?callable $factory = null,
+        bool $remember = false
+    ) {
+        $this->factory = $factory !== null ? Closure::fromCallable($factory) : null;
+        $this->remember = $remember;
+        $this->instances = $instances ?? ($remember ? new InstanceRegistry() : null);
+    }
+
+    /**
+     * @throws CallbackException
+     */
+    public function resolve(mixed $handler): callable
+    {
+        if ($handler === null || $handler === '' || $handler === []) {
+            throw new CallbackInvalidException('empty', 'Handler is empty');
+        }
+
+        if ($handler instanceof Closure) {
+            return $handler;
+        }
+
+        if (is_string($handler)) {
+            return $this->resolveString($handler);
+        }
+
+        if (is_array($handler)) {
+            return $this->resolveArray($handler);
+        }
+
+        throw new CallbackInvalidException(
+            'handler_not_supported',
+            sprintf('Handler of type %s is not supported', get_debug_type($handler))
+        );
+    }
+
+    private function resolveString(string $handler): callable
+    {
+        if (str_contains($handler, '@') && !str_starts_with($handler, '@')) {
+            [$class, $method] = explode('@', $handler, 2);
+
+            if ($method === '') {
+                $method = '__invoke';
+            }
+
+            return $this->resolveClassMethod($class, $method);
+        }
+
+        if (str_contains($handler, '::') && !str_starts_with($handler, '::')) {
+            [$class, $method] = explode('::', $handler, 2);
+
+            return $this->resolveClassMethod($class, $method);
+        }
+
+        if (!function_exists($handler)) {
+            throw new CallbackNotFoundException(
+                'function_not_found',
+                sprintf("Handler function '%s' not found", $handler),
+                function: $handler
+            );
+        }
+
+        return $handler;
+    }
+
+    private function resolveArray(array $handler): callable
+    {
+        $class = $handler[0] ?? null;
+
+        if (is_object($class)) {
+            throw new CallbackInvalidException(
+                'handler_not_supported',
+                'Array handler with object instance is not supported; use class name'
+            );
+        }
+
+        if (!is_string($class)) {
+            throw new CallbackInvalidException(
+                'handler_not_supported',
+                'Array handler must be [class, method] or [class]'
+            );
+        }
+
+        $method = count($handler) === 2 ? ($handler[1] ?? null) : '__invoke';
+
+        if (!is_string($method)) {
+            throw new CallbackInvalidException(
+                'handler_not_supported',
+                'Handler method must be a string',
+                class: $class
+            );
+        }
+
+        return $this->resolveClassMethod($class, $method);
+    }
+
+    private function resolveClassMethod(string $class, string $method): callable
+    {
+        if ($class === '') {
+            throw new CallbackInvalidException('handler_not_supported', 'Handler class is empty');
+        }
+
+        if ($method === '') {
+            throw new CallbackInvalidException(
+                'handler_not_supported',
+                'Handler method is empty',
+                class: $class
+            );
+        }
+
+        if (!class_exists($class)) {
+            throw new CallbackNotFoundException(
+                'class_not_found',
+                sprintf("Class '%s' not defined", $class),
+                class: $class,
+                method: $method
+            );
+        }
+
+        if (!method_exists($class, $method)) {
+            throw new CallbackNotFoundException(
+                'method_not_found',
+                sprintf("Method '%s' not defined at class '%s'", $method, $class),
+                class: $class,
+                method: $method
+            );
+        }
+
+        try {
+            $reflection = new ReflectionMethod($class, $method);
+        } catch (Throwable $e) {
+            throw new CallbackInvalidException(
+                'not_callable',
+                sprintf("Cannot reflect method '%s::%s'", $class, $method),
+                class: $class,
+                method: $method,
+                cause: $e
+            );
+        }
+
+        if (!$reflection->isPublic()) {
+            throw new CallbackInvalidException(
+                'not_callable',
+                sprintf("Method '%s::%s' is not public", $class, $method),
+                class: $class,
+                method: $method
+            );
+        }
+
+        if ($reflection->isStatic()) {
+            return [$class, $method];
+        }
+
+        $instance = $this->resolveInstance($class);
+
+        return [$instance, $method];
+    }
+
+    private function resolveInstance(string $class): object
+    {
+        if ($this->instances !== null) {
+            $instance = $this->instances->get($class);
+
+            if ($instance !== null) {
+                if (!is_object($instance)) {
+                    throw new CallbackInvalidException(
+                        'not_callable',
+                        sprintf("Registered handler for class '%s' is not an object", $class),
+                        class: $class
+                    );
+                }
+
+                return $instance;
+            }
+        }
+
+        $instance = $this->createInstance($class);
+
+        if ($this->remember && $this->instances !== null) {
+            $this->instances->remember($class, static fn() => $instance);
+        }
+
+        return $instance;
+    }
+
+    private function createInstance(string $class): object
+    {
+        try {
+            if ($this->factory !== null) {
+                $instance = ($this->factory)($class);
+            } else {
+                $instance = new $class();
+            }
+        } catch (Throwable $e) {
+            throw new CallbackInvalidException(
+                'instantiation_failed',
+                sprintf("Failed to instantiate class '%s': %s", $class, $e->getMessage()),
+                class: $class,
+                cause: $e
+            );
+        }
+
+        if (!is_object($instance)) {
+            throw new CallbackInvalidException(
+                'instantiation_failed',
+                sprintf("Factory for class '%s' did not return an object", $class),
+                class: $class
+            );
+        }
+
+        return $instance;
+    }
+}
