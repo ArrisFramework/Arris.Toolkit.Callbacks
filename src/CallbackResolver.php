@@ -137,6 +137,8 @@ final class CallbackResolver
 
     private function resolveClassMethod(string $class, string $method): callable
     {
+        $class = ltrim($class, '\\');
+
         if ($class === '') {
             throw new CallbackInvalidException('handler_not_supported', 'Handler class is empty');
         }

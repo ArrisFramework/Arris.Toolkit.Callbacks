@@ -569,4 +569,41 @@ final class CallbackResolverTest extends TestCase
         $this->assertSame($first[0], $second[0]);
         $this->assertSame(1, Handler::$instances);
     }
+
+    public function testLeadingBackslashClassMatchesRegisteredInstance(): void
+    {
+        $registry = new InstanceRegistry();
+        $instance = new Handler('registered');
+        $registry->register('\\' . Handler::class, $instance);
+        $resolver = new CallbackResolver($registry);
+
+        $fromSlash = $resolver->resolve('\\' . Handler::class . '@instanceMethod');
+        $fromPlain = $resolver->resolve(Handler::class . '@instanceMethod');
+
+        $this->assertSame($instance, $fromSlash[0]);
+        $this->assertSame($instance, $fromPlain[0]);
+        $this->assertSame('registered', call_user_func($fromSlash));
+    }
+
+    public function testLeadingBackslashStaticClassIsNormalizedInResult(): void
+    {
+        $resolver = new CallbackResolver();
+
+        $callable = $resolver->resolve('\\' . Handler::class . '::staticMethod');
+
+        $this->assertSame([Handler::class, 'staticMethod'], $callable);
+        $this->assertSame(0, Handler::$instances);
+        $this->assertSame('static', call_user_func($callable));
+    }
+
+    public function testRememberStoresNormalizedKey(): void
+    {
+        $registry = new InstanceRegistry();
+        $resolver = new CallbackResolver($registry, remember: true);
+
+        $resolver->resolve('\\' . Handler::class . '@instanceMethod');
+
+        $this->assertNotNull($registry->get(Handler::class));
+        $this->assertSame($registry->get(Handler::class), $registry->get('\\' . Handler::class));
+    }
 }

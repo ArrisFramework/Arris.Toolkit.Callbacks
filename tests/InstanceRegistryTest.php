@@ -98,4 +98,34 @@ final class InstanceRegistryTest extends TestCase
         $this->assertNull($registry->get(Handler::class));
         $this->assertNull($registry->get('SomeOtherClass'));
     }
+
+    public function testLeadingBackslashIsNormalized(): void
+    {
+        $registry = new InstanceRegistry();
+        $instance = new Handler('registered');
+
+        $registry->register('\\' . Handler::class, $instance);
+
+        $this->assertSame($instance, $registry->get(Handler::class));
+        $this->assertSame($instance, $registry->get('\\' . Handler::class));
+    }
+
+    public function testRememberNormalizesLeadingBackslash(): void
+    {
+        $registry = new InstanceRegistry();
+        $created = 0;
+
+        $first = $registry->remember('\\' . Handler::class, static function () use (&$created): Handler {
+            $created++;
+            return new Handler('memo');
+        });
+        $second = $registry->remember(Handler::class, static function () use (&$created): Handler {
+            $created++;
+            return new Handler('memo-2');
+        });
+
+        $this->assertSame($first, $second);
+        $this->assertSame(1, $created);
+        $this->assertSame($first, $registry->get('\\' . Handler::class));
+    }
 }

@@ -20,11 +20,13 @@ final class InstanceRegistry
 
     public function register(string $class, object|callable $instance): void
     {
-        $this->registered[$class] = $instance;
+        $this->registered[$this->normalize($class)] = $instance;
     }
 
     public function get(string $class): object|callable|null
     {
+        $class = $this->normalize($class);
+
         if (array_key_exists($class, $this->registered)) {
             return $this->registered[$class];
         }
@@ -40,6 +42,8 @@ final class InstanceRegistry
      */
     public function remember(string $class, callable $create): object|callable
     {
+        $class = $this->normalize($class);
+
         $existing = $this->get($class);
         if ($existing !== null) {
             return $existing;
@@ -49,6 +53,12 @@ final class InstanceRegistry
         $this->remembered[$class] = $instance;
 
         return $instance;
+    }
+
+    /** Ключи реестра нормализуются: ведущий "\" отбрасывается (\Foo\Bar ≡ Foo\Bar). */
+    private function normalize(string $class): string
+    {
+        return ltrim($class, '\\');
     }
 
     /** Сбросить memo, не трогая предрегистрацию. */
