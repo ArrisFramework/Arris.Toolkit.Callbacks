@@ -14,7 +14,8 @@ use Throwable;
  * Разбор описания хендлера в PHP-callable.
  *
  * Поддерживаемые формы: Closure, имя функции, 'Class@method', 'Class@',
- * 'Class::method', [Class::class, 'method'], [Class::class].
+ * 'Class::method', [Class::class, 'method'], [Class::class] (лишние элементы
+ * массива-хендлера игнорируются).
  * Инстанциирование нестатических методов выполняет резолвер; реестр инстансов
  * и фабрика передаются в конструктор. Параметры вызова и исполнение — забота потребителя.
  */
@@ -22,14 +23,15 @@ final class CallbackResolver
 {
     private ?InstanceRegistry $instances;
 
-    /** @var Closure(string): object|null */
+    /** @var Closure(string): mixed|null */
     private ?Closure $factory;
 
     private bool $remember;
 
     /**
      * @param InstanceRegistry|null $instances реестр предрегистрации и (при $remember) memoize
-     * @param callable(string): object|null $factory фабрика инстансов; по умолчанию new $class()
+     * @param callable(string): mixed|null $factory фабрика инстансов; по умолчанию new $class().
+     *        Результат проверяется на object (не-объект → instantiation_failed)
      * @param bool $remember запоминать ли созданные резолвером инстансы в реестре
      */
     public function __construct(
@@ -98,6 +100,9 @@ final class CallbackResolver
         return $handler;
     }
 
+    /**
+     * @param array<array-key, mixed> $handler
+     */
     private function resolveArray(array $handler): callable
     {
         $class = $handler[0] ?? null;
@@ -116,7 +121,8 @@ final class CallbackResolver
             );
         }
 
-        $method = count($handler) === 2 ? ($handler[1] ?? null) : '__invoke';
+        // Лишние элементы массива игнорируются: используются только [0] и [1].
+        $method = array_key_exists(1, $handler) ? $handler[1] : '__invoke';
 
         if (!is_string($method)) {
             throw new CallbackInvalidException(

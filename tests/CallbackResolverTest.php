@@ -408,6 +408,97 @@ final class CallbackResolverTest extends TestCase
         }
     }
 
+    public function testArrayHandlerIgnoresExtraElements(): void
+    {
+        $resolver = new CallbackResolver();
+
+        $instance = $resolver->resolve([Handler::class, 'instanceMethod', 'ignored']);
+        $this->assertIsArray($instance);
+        $this->assertSame('instanceMethod', $instance[1]);
+        $this->assertSame('default', call_user_func($instance));
+
+        $static = $resolver->resolve([Handler::class, 'staticMethod', 'ignored', 'more']);
+        $this->assertSame([Handler::class, 'staticMethod'], $static);
+        $this->assertSame(Handler::$instances, 1);
+    }
+
+    public function testArrayHandlerWithNullMethodIsInvalid(): void
+    {
+        $resolver = new CallbackResolver();
+
+        try {
+            $resolver->resolve([Handler::class, null]);
+            $this->fail('Expected CallbackInvalidException for null method');
+        } catch (CallbackInvalidException $e) {
+            $this->assertSame('handler_not_supported', $e->reason);
+            $this->assertSame(Handler::class, $e->class);
+            $this->assertStringContainsString('Handler method must be a string', $e->getMessage());
+        }
+    }
+
+    public function testEmptyMethodNameIsInvalid(): void
+    {
+        $resolver = new CallbackResolver();
+
+        foreach ([Handler::class . '::', [Handler::class, '']] as $handler) {
+            try {
+                $resolver->resolve($handler);
+                $this->fail('Expected CallbackInvalidException for empty method');
+            } catch (CallbackInvalidException $e) {
+                $this->assertSame('handler_not_supported', $e->reason);
+                $this->assertSame(Handler::class, $e->class);
+                $this->assertStringContainsString('Handler method is empty', $e->getMessage());
+            }
+        }
+    }
+
+    public function testLeadingDelimiterStringsAreTreatedAsFunctions(): void
+    {
+        $resolver = new CallbackResolver();
+
+        foreach (['@strtoupper', '::strtoupper'] as $handler) {
+            try {
+                $resolver->resolve($handler);
+                $this->fail('Expected CallbackNotFoundException for leading-delimiter string');
+            } catch (CallbackNotFoundException $e) {
+                $this->assertSame('function_not_found', $e->reason);
+                $this->assertSame($handler, $e->function);
+            }
+        }
+    }
+
+    public function testFactoryReturningNonObjectIsWrapped(): void
+    {
+        $resolver = new CallbackResolver(
+            factory: static fn(string $class): mixed => 'not-an-object'
+        );
+
+        try {
+            $resolver->resolve(Handler::class . '@instanceMethod');
+            $this->fail('Expected CallbackInvalidException for non-object factory result');
+        } catch (CallbackInvalidException $e) {
+            $this->assertSame('instantiation_failed', $e->reason);
+            $this->assertSame(Handler::class, $e->class);
+            $this->assertStringContainsString('did not return an object', $e->getMessage());
+        }
+    }
+
+    public function testRegisteredCallableIsRejected(): void
+    {
+        $registry = new InstanceRegistry();
+        $registry->register(Handler::class, 'strtoupper');
+        $resolver = new CallbackResolver($registry);
+
+        try {
+            $resolver->resolve(Handler::class . '@instanceMethod');
+            $this->fail('Expected CallbackInvalidException for registered callable');
+        } catch (CallbackInvalidException $e) {
+            $this->assertSame('not_callable', $e->reason);
+            $this->assertSame(Handler::class, $e->class);
+            $this->assertStringContainsString('is not an object', $e->getMessage());
+        }
+    }
+
     public function testEmptyHandlers(): void
     {
         $resolver = new CallbackResolver();

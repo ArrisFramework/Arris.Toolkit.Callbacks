@@ -55,6 +55,22 @@ final class InstanceRegistryTest extends TestCase
         $this->assertNotSame($registered, $remembered);
     }
 
+    public function testRememberReturnsRegisteredWithoutCallingCreator(): void
+    {
+        $registry = new InstanceRegistry();
+        $registered = new Handler('registered');
+        $registry->register(Handler::class, $registered);
+
+        $created = 0;
+        $result = $registry->remember(Handler::class, static function () use (&$created): Handler {
+            $created++;
+            return new Handler('new');
+        });
+
+        $this->assertSame($registered, $result);
+        $this->assertSame(0, $created);
+    }
+
     public function testClearMemoKeepsRegistered(): void
     {
         $registry = new InstanceRegistry();
