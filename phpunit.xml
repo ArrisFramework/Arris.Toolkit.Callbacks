@@ -5,6 +5,8 @@
          colors="true"
          failOnWarning="true"
          failOnRisky="true"
+         failOnDeprecation="true"
+         failOnPhpunitDeprecation="true"
          cacheDirectory=".phpunit.cache">
     <testsuites>
         <testsuite name="Arris.Toolkit.Callbacks">

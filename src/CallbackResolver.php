@@ -144,6 +144,24 @@ final class CallbackResolver
         }
 
         if (!class_exists($class)) {
+            if (interface_exists($class)) {
+                throw new CallbackInvalidException(
+                    'handler_not_supported',
+                    sprintf("Interface '%s' cannot be used as a handler; pass an implementing class", $class),
+                    class: $class,
+                    method: $method
+                );
+            }
+
+            if (trait_exists($class)) {
+                throw new CallbackInvalidException(
+                    'handler_not_supported',
+                    sprintf("Trait '%s' cannot be used as a handler; pass a class using the trait", $class),
+                    class: $class,
+                    method: $method
+                );
+            }
+
             throw new CallbackNotFoundException(
                 'class_not_found',
                 sprintf("Class '%s' not defined", $class),
@@ -177,6 +195,15 @@ final class CallbackResolver
             throw new CallbackInvalidException(
                 'not_callable',
                 sprintf("Method '%s::%s' is not public", $class, $method),
+                class: $class,
+                method: $method
+            );
+        }
+
+        if ($reflection->isAbstract()) {
+            throw new CallbackInvalidException(
+                'not_callable',
+                sprintf("Method '%s::%s' is abstract", $class, $method),
                 class: $class,
                 method: $method
             );
