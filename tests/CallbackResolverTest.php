@@ -483,6 +483,22 @@ final class CallbackResolverTest extends TestCase
         }
     }
 
+    public function testFactoryReturningWrongClassIsWrapped(): void
+    {
+        $resolver = new CallbackResolver(
+            factory: static fn(string $class): object => new \stdClass()
+        );
+
+        try {
+            $resolver->resolve(Handler::class . '@instanceMethod');
+            $this->fail('Expected CallbackInvalidException for wrong factory class');
+        } catch (CallbackInvalidException $e) {
+            $this->assertSame('instantiation_failed', $e->reason);
+            $this->assertSame(Handler::class, $e->class);
+            $this->assertStringContainsString("returned object of class 'stdClass'", $e->getMessage());
+        }
+    }
+
     public function testRegisteredCallableIsRejected(): void
     {
         $registry = new InstanceRegistry();
@@ -496,6 +512,22 @@ final class CallbackResolverTest extends TestCase
             $this->assertSame('not_callable', $e->reason);
             $this->assertSame(Handler::class, $e->class);
             $this->assertStringContainsString('is not an object', $e->getMessage());
+        }
+    }
+
+    public function testRegisteredObjectOfWrongClassIsRejected(): void
+    {
+        $registry = new InstanceRegistry();
+        $registry->register(Handler::class, new \stdClass());
+        $resolver = new CallbackResolver($registry);
+
+        try {
+            $resolver->resolve(Handler::class . '@instanceMethod');
+            $this->fail('Expected CallbackInvalidException for registered wrong class');
+        } catch (CallbackInvalidException $e) {
+            $this->assertSame('not_callable', $e->reason);
+            $this->assertSame(Handler::class, $e->class);
+            $this->assertStringContainsString("is an instance of 'stdClass'", $e->getMessage());
         }
     }
 

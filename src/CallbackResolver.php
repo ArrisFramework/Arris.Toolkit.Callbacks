@@ -238,6 +238,18 @@ final class CallbackResolver
                     );
                 }
 
+                if (!$instance instanceof $class) {
+                    throw new CallbackInvalidException(
+                        'not_callable',
+                        sprintf(
+                            "Registered handler for class '%s' is an instance of '%s'",
+                            $class,
+                            get_debug_type($instance)
+                        ),
+                        class: $class
+                    );
+                }
+
                 return $instance;
             }
         }
@@ -272,6 +284,18 @@ final class CallbackResolver
             throw new CallbackInvalidException(
                 'instantiation_failed',
                 sprintf("Factory for class '%s' did not return an object", $class),
+                class: $class
+            );
+        }
+
+        if (!$instance instanceof $class) {
+            throw new CallbackInvalidException(
+                'instantiation_failed',
+                sprintf(
+                    "Factory for class '%s' returned object of class '%s'",
+                    $class,
+                    get_debug_type($instance)
+                ),
                 class: $class
             );
         }
