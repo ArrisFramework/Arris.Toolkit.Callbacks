@@ -111,16 +111,22 @@ final class CallbackResolverTest extends TestCase
         $this->assertSame(0, Handler::$instances);
     }
 
-    public function testClassDoubleColonInstanceCreatesInstance(): void
+    public function testClassDoubleColonInstanceMethodIsInvalid(): void
     {
-        // bugfix: раньше Cache падал на non-static методе, т.к. вызывал его статически
         $resolver = new CallbackResolver();
 
-        $callable = $resolver->resolve(Handler::class . '::instanceMethod');
+        try {
+            $resolver->resolve(Handler::class . '::instanceMethod');
+            $this->fail('Expected CallbackInvalidException for non-static method with :: form');
+        } catch (CallbackInvalidException $e) {
+            $this->assertSame('not_callable', $e->reason);
+            $this->assertSame(Handler::class, $e->class);
+            $this->assertSame('instanceMethod', $e->method);
+            $this->assertStringContainsString('is not static', $e->getMessage());
+            $this->assertStringContainsString('Handler@instanceMethod', $e->getMessage());
+        }
 
-        $this->assertIsArray($callable);
-        $this->assertIsObject($callable[0]);
-        $this->assertSame('default', call_user_func($callable));
+        $this->assertSame(0, Handler::$instances);
     }
 
     public function testArrayClassMethodIsTransientByDefault(): void

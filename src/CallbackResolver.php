@@ -14,8 +14,8 @@ use Throwable;
  * Разбор описания хендлера в PHP-callable.
  *
  * Поддерживаемые формы: Closure, имя функции, 'Class@method', 'Class@',
- * 'Class::method', [Class::class, 'method'], [Class::class] (лишние элементы
- * массива-хендлера игнорируются).
+ * 'Class::method' (только статический метод), [Class::class, 'method'],
+ * [Class::class] (лишние элементы массива-хендлера игнорируются).
  * Инстанциирование нестатических методов выполняет резолвер; реестр инстансов
  * и фабрика передаются в конструктор. Параметры вызова и исполнение — забота потребителя.
  */
@@ -86,7 +86,7 @@ final class CallbackResolver
         if (str_contains($handler, '::') && !str_starts_with($handler, '::')) {
             [$class, $method] = explode('::', $handler, 2);
 
-            return $this->resolveClassMethod($class, $method);
+            return $this->resolveClassMethod($class, $method, staticOnly: true);
         }
 
         if (!function_exists($handler)) {
@@ -135,7 +135,7 @@ final class CallbackResolver
         return $this->resolveClassMethod($class, $method);
     }
 
-    private function resolveClassMethod(string $class, string $method): callable
+    private function resolveClassMethod(string $class, string $method, bool $staticOnly = false): callable
     {
         $class = ltrim($class, '\\');
 
@@ -212,6 +212,21 @@ final class CallbackResolver
             throw new CallbackInvalidException(
                 'not_callable',
                 sprintf("Method '%s::%s' is abstract", $class, $method),
+                class: $class,
+                method: $method
+            );
+        }
+
+        if ($staticOnly && !$reflection->isStatic()) {
+            throw new CallbackInvalidException(
+                'not_callable',
+                sprintf(
+                    "Method '%s::%s' is not static; use '%s@%s' for instance methods",
+                    $class,
+                    $method,
+                    $class,
+                    $method
+                ),
                 class: $class,
                 method: $method
             );

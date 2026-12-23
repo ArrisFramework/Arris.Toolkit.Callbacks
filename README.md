@@ -36,7 +36,7 @@ $result = call_user_func_array($callable, ['order_id' => 42]);
 | `'my_function'`, `'Vendor\\fn'` | `function_exists()` → имя функции |
 | `'Class@method'` | `class_exists()` + `method_exists()` + Reflection: static → `[Class::class, 'method']` без создания инстанса; иначе → `[объект, 'method']` |
 | `'Class@'` | то же, метод `__invoke` |
-| `'Class::method'` | то же, что `'Class@method'` (static или инстанс) |
+| `'Class::method'` | только static → `[Class::class, 'method']` без создания инстанса; нестатический метод → `not_callable` (используйте `'Class@method'`) |
 | `[Class::class, 'method']` | то же, что `'Class@method'` |
 | `[Class::class]` | `[объект, '__invoke']` |
 
@@ -61,6 +61,8 @@ $result = call_user_func_array($callable, ['order_id' => 42]);
   приходить из конфигурации, а не из пользовательского ввода;
 - ведущий `\` в имени класса игнорируется: `'\Foo\Bar@m'` эквивалентен `'Foo\Bar@m'`
   (в реестре, исключениях и возвращаемом `[Class, method]` — без ведущего `\`);
+- `'Class::method'` — синтаксис статического вызова: нестатический метод отвергается
+  (`not_callable`), для инстанс-методов используйте `'Class@method'` или `[Class::class, 'method']`;
 - при создании инстанса ошибка `new`/фабрики (например, обязательный конструктор или
   абстрактный класс) оборачивается в `CallbackInvalidException` с `reason: instantiation_failed`;
 - если класса нет в реестре, инстанс создаётся через фабрику или `new $class()`.
@@ -159,7 +161,7 @@ $e->cause;     // ?Throwable (дублируется в getPrevious())
 | `class_not_found` | класс не существует |
 | `method_not_found` | метод не существует |
 | `function_not_found` | функция не существует |
-| `not_callable` | метод не публичный, абстрактный, либо в реестре зарегистрирован не объект/объект другого класса |
+| `not_callable` | метод не публичный, абстрактный, нестатический в форме `Class::method`, либо в реестре зарегистрирован не объект/объект другого класса |
 | `instantiation_failed` | не удалось создать инстанс (конструктор/фабрика/абстрактный класс/фабрика вернула не объект или объект другого класса) |
 
 Пример обработки:
